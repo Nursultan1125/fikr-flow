@@ -1,0 +1,71 @@
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.cache/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.tox/
+*.log
+
+# ── Virtual environments ───────────────────────────────────────────────────────
+.venv/
+venv/
+env/
+.env.local
+
+# ── Django ────────────────────────────────────────────────────────────────────
+.env
+!.env.example
+backend/staticfiles/
+backend/media/
+backend/db.sqlite3
+db.sqlite3
+
+# ── Poetry ────────────────────────────────────────────────────────────────────
+# lock file is intentionally committed — remove this line if you don't want to
+# poetry.lock
+
+# ── Node / React ──────────────────────────────────────────────────────────────
+node_modules/
+frontend/dist/
+frontend/build/
+backend/frontend_build/
+frontend/.env
+frontend/.env.local
+frontend/.env.production
+.npm/
+*.tsbuildinfo
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+.docker/
+
+# ── IDE / Editors ─────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ── Whisper model cache ────────────────────────────────────────────────────────
+# Whisper downloads models to ~/.cache/whisper — nothing to ignore here,
+# but if you cache locally:
+backend/whisper_cache/
+
+# ── Misc ──────────────────────────────────────────────────────────────────────
+*.bak
+*.tmp
+*.orig

@@ -1,0 +1,42 @@
+# Core
+Django==4.2.9
+djangorestframework==3.14.0
+django-environ==0.11.2
+django-cors-headers==4.3.1
+
+# Database
+psycopg2-binary
+
+# Auth
+djangorestframework-simplejwt==5.3.1
+djoser==2.2.2
+
+# Storage & Files
+Pillow
+django-storages==1.14.2
+
+# Celery
+celery==5.3.6
+django-celery-beat==2.5.0
+django-celery-results==2.5.1
+redis==5.0.1
+
+# AI - Google Gemini
+google-generativeai==0.4.1
+
+# Audio processing
+pydub==0.25.1
+openai-whisper
+ffmpeg-python
+
+# PDF generation
+reportlab==4.1.0
+weasyprint==61.2
+
+# Utils
+django-filter==23.5
+drf-spectacular==0.27.1
+django-extensions==3.2.3
+
+# Dev
+ipython==8.21.0

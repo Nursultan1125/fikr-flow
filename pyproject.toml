@@ -1,0 +1,55 @@
+[tool.poetry]
+name = "task-parser"
+version = "0.1.0"
+description = "AI-powered project task estimator — Gemini + Whisper"
+authors = ["zhonurs@gmail.com"]
+readme = "README.md"
+package-mode = false
+
+[tool.poetry.dependencies]
+python = ">=3.12,<3.15"
+
+# Django core
+Django                        = "^6.0"
+djangorestframework           = "^3.15"
+django-environ                = "^0.11"
+django-cors-headers           = "^4.3"
+whitenoise                    = "^6.6"
+
+# Database
+psycopg2-binary               = "^2.9"
+
+# Auth
+djangorestframework-simplejwt = "^5.3"
+djoser                        = "^2.3"
+
+# Files / Images
+Pillow                        = "^11.0"
+
+# Celery + Redis
+celery                        = { version = "^5.3", extras = ["redis"] }
+django-celery-beat            = "^2.6"
+django-celery-results         = "^2.6"
+redis                         = "^5.0"
+
+# AI — Gemini
+google-generativeai           = "^0.8"
+
+# AI — Whisper (local, offline)
+openai-whisper                = "*"
+ffmpeg-python                 = "^0.2"
+
+# Audio
+pydub                         = "^0.25"
+
+# API utilities
+django-filter                 = "^25.0"
+drf-spectacular               = "^0.27"
+
+[tool.poetry.group.dev.dependencies]
+ipython           = "^8.0"
+django-extensions = "^3.2"
+
+[build-system]
+requires      = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
