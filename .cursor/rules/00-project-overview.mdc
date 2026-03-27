@@ -1,0 +1,56 @@
+---
+description: Full project overview — stack, app map, key decisions. Read before ANY change.
+alwaysApply: true
+---
+
+# Task Parser — Agent Constitution
+
+## Stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Django 6 + DRF 3.15, Python 3.12+ |
+| Database | PostgreSQL (psycopg2-binary) |
+| Queue | Celery 5 + Redis (broker + cache) |
+| Auth | JWT (simplejwt) + Djoser |
+| AI | **LangChain** (primary) + Google Gemini 1.5-pro (via langchain-google-genai) |
+| Whisper | Local OpenAI Whisper (offline, no API key) |
+| Docs | PyMuPDF (PDF), python-docx (DOCX) |
+| Frontend | React 18 + Vite + TypeScript + TailwindCSS |
+| Static | WhiteNoise serves React build |
+
+## Django App Map
+
+```
+backend/apps/
+  users/         — custom User model (role, hourly_rate, skills)
+  projects/      — Project, ProjectMember, ProjectInvitation
+  tasks/         — Epic → Task → SubTask, TaskComment
+  ai_analysis/   — ProjectAnalysis, GeminiService, LangChainService, context_builder
+  contracts/     — Contract (Kyrgyzstan Civil Code compliant)
+  audio/         — AudioFile (Whisper transcription → task extraction)
+  documents/     — ProjectDocument (PDF/DOCX/TXT → extracted_text + summary)
+  chat/          — ChatMessage (AI chat with ConversationBufferWindowMemory)
+```
+
+## Root layout
+
+```
+msk/
+  backend/apps/   — Django apps
+  backend/config/ — settings/, urls.py, celery.py
+  frontend/src/   — React pages, components, api/, types/
+  pyproject.toml  — Poetry dependencies (source of truth)
+  .env            — secrets (never commit)
+  manage.py       — Django entry point (lives at root, not inside backend/)
+```
+
+## Golden Rules
+
+1. **LangChain first, raw Gemini as fallback** — never call `gemini_service` directly for new features.
+2. **Context via `build_project_context()`** — never manually concatenate project text.
+3. **Document summaries in DB** — always persist `ProjectDocument.summary` after LangChain generates it.
+4. **Celery for all AI tasks** — never call AI synchronously in a request cycle.
+5. **Language from project** — use `project.preferred_language` (`'ru'` | `'en'`), never hardcode.
+6. **Project access check** — always filter by `Q(owner=user) | Q(members__user=user)`.
+7. **All UI text in Russian** by default (project language = Russian).

@@ -9,6 +9,9 @@ from apps.ai_analysis.tasks import generate_contract_task
 
 class ContractViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
+    filterset_fields = ['project', 'status']
+    ordering_fields = ['created_at']
+    ordering = ['-created_at']
 
     def get_queryset(self):
         from apps.projects.models import Project

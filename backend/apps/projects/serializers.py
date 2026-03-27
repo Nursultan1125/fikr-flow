@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from apps.users.serializers import UserSerializer
-from .models import Project, ProjectMember, ProjectInvitation
+from .models import Project, ProjectMember, ProjectInvitation, SpecDocument
 
 
 class ProjectMemberSerializer(serializers.ModelSerializer):
@@ -29,6 +29,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
             'is_partially_implemented', 'completion_percentage',
             'tech_stack', 'budget_min', 'budget_max', 'currency',
             'start_date', 'end_date', 'is_public',
+            'preferred_language', 'developer_rate', 'hourly_rates_by_role',
             'created_at', 'updated_at',
         ]
 
@@ -52,6 +53,8 @@ class ProjectDetailSerializer(ProjectListSerializer):
             'share_token', 'members',
         ]
 
+    # preferred_language, developer_rate, hourly_rates_by_role already in parent
+
 
 class ProjectCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
@@ -63,6 +66,7 @@ class ProjectCreateUpdateSerializer(serializers.ModelSerializer):
             'completion_percentage', 'is_public',
             'budget_min', 'budget_max', 'currency',
             'start_date', 'end_date',
+            'preferred_language', 'developer_rate', 'hourly_rates_by_role',
         ]
 
     def create(self, validated_data):
@@ -77,3 +81,13 @@ class ProjectInvitationSerializer(serializers.ModelSerializer):
         model = ProjectInvitation
         fields = ['id', 'email', 'role', 'status', 'created_at', 'expires_at']
         read_only_fields = ['id', 'status', 'created_at']
+
+
+class SpecDocumentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SpecDocument
+        fields = [
+            'id', 'project', 'file', 'original_filename',
+            'file_size_bytes', 'extracted_text', 'uploaded_by', 'created_at',
+        ]
+        read_only_fields = ['id', 'original_filename', 'file_size_bytes', 'extracted_text', 'uploaded_by', 'created_at']

@@ -43,6 +43,8 @@ LOCAL_APPS = [
     'apps.ai_analysis',
     'apps.contracts',
     'apps.audio',
+    'apps.documents',
+    'apps.chat',
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -180,6 +182,7 @@ CACHES = {
 
 # Gemini AI
 GEMINI_API_KEY = env('GEMINI_API_KEY', default='')
+GEMINI_MODEL   = env('GEMINI_MODEL', default='gemini-2.5-flash')
 
 # Whisper (local transcription)
 WHISPER_MODEL = env('WHISPER_MODEL', default='small')   # tiny | base | small | medium | large

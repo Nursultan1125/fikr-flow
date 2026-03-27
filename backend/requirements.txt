@@ -33,6 +33,19 @@ ffmpeg-python
 reportlab==4.1.0
 weasyprint==61.2
 
+# Document text extraction
+PyMuPDF>=1.23.0
+python-docx>=1.1.0
+
+# WhiteNoise (serve React static)
+whitenoise==6.6.0
+
+# LangChain — orchestration, chunking, summarization, RAG (no extra paid keys)
+langchain>=0.2.0
+langchain-google-genai>=1.0.0
+langchain-community>=0.2.0
+langchain-core>=0.2.0
+
 # Utils
 django-filter==23.5
 drf-spectacular==0.27.1

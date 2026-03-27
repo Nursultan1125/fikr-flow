@@ -15,6 +15,8 @@ urlpatterns = [
     path('api/v1/analysis/',  include('apps.ai_analysis.urls')),
     path('api/v1/contracts/', include('apps.contracts.urls')),
     path('api/v1/audio/',     include('apps.audio.urls')),
+    path('api/v1/documents/', include('apps.documents.urls')),
+    path('api/v1/projects/<str:project_pk>/chat/', include('apps.chat.urls')),
 
     # Djoser (social auth + jwt endpoints)
     path('api/v1/djoser/', include('djoser.urls')),

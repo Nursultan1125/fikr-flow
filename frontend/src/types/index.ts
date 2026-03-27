@@ -36,6 +36,9 @@ export interface Project {
   technical_spec?: string
   share_token?: string
   members?: ProjectMember[]
+  preferred_language: 'ru' | 'en'
+  developer_rate: string | null
+  hourly_rates_by_role: Record<string, number>
   created_at: string
   updated_at: string
 }
@@ -91,6 +94,7 @@ export interface Task {
   due_date: string | null
   order: number
   tags: string[]
+  included_in_estimate: boolean
   subtasks_count: number
   completed_subtasks_count: number
   subtasks?: SubTask[]
@@ -143,6 +147,7 @@ export interface ProjectAnalysis {
   risks: Risk[]
   recommendations: string[]
   ai_model_used: string
+  raw_analysis?: string
   created_at: string
   updated_at: string
   error_message?: string
@@ -153,6 +158,7 @@ export interface TeamRole {
   count: number
   seniority: string
   hours: number
+  rate_per_hour?: number
 }
 
 export interface Milestone {
@@ -192,14 +198,64 @@ export interface AudioFile {
   original_filename: string
   duration_seconds: number | null
   file_size_bytes: number | null
-  processing_status: 'uploaded' | 'processing' | 'transcribed' | 'completed' | 'failed'
+  processing_status: 'uploaded' | 'processing' | 'transcribed' | 'extracting' | 'completed' | 'failed'
+  transcription_engine: 'whisper' | 'gemini'
+  whisper_model: string
+  detected_language: string
   transcript: string
+  transcript_segments: TranscriptSegment[]
   extracted_tasks_data: Record<string, unknown>
   auto_create_tasks: boolean
   meeting_date: string | null
   meeting_title: string
   participants: string[]
   created_at: string
+}
+
+export interface TranscriptSegment {
+  start: number
+  end: number
+  text: string
+  speaker?: string
+}
+
+export interface ProjectDocument {
+  id: string
+  project: string
+  file: string
+  original_filename: string
+  document_type: 'pdf' | 'docx' | 'doc' | 'txt' | 'other'
+  file_size_bytes: number | null
+  processing_status: 'uploaded' | 'processing' | 'completed' | 'failed'
+  extracted_text?: string
+  page_count: number | null
+  word_count: number | null
+  title: string
+  description: string
+  error_message?: string
+  created_at: string
+  updated_at: string
+}
+
+export interface ChatMessage {
+  id: string
+  project: string
+  role: 'user' | 'assistant' | 'system'
+  content: string
+  user_name: string
+  tokens_used: number
+  created_at: string
+}
+
+export interface CostSummary {
+  project_id: string
+  developer_rate: number
+  currency: string
+  included_tasks_count: number
+  excluded_tasks_count: number
+  total_estimated_hours: number
+  total_estimated_cost: number
+  breakdown_by_type: Record<string, { hours: number; count: number }>
 }
 
 export interface PaginatedResponse<T> {

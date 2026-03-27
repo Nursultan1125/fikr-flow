@@ -11,6 +11,7 @@ import AnalysisPage from './pages/AnalysisPage'
 import ContractPage from './pages/ContractPage'
 import AudioPage from './pages/AudioPage'
 import SettingsPage from './pages/SettingsPage'
+import ChatPage from './pages/ChatPage'
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
@@ -38,6 +39,7 @@ export default function App() {
         <Route path="projects/:id/analysis" element={<AnalysisPage />} />
         <Route path="projects/:id/contract" element={<ContractPage />} />
         <Route path="projects/:id/audio" element={<AudioPage />} />
+        <Route path="projects/:id/chat" element={<ChatPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/dashboard" replace />} />

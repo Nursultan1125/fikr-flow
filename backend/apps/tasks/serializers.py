@@ -39,6 +39,7 @@ class TaskListSerializer(serializers.ModelSerializer):
             'assigned_to', 'complexity_score', 'estimated_hours', 'actual_hours',
             'story_points', 'required_stack', 'required_role',
             'start_date', 'due_date', 'order', 'tags',
+            'included_in_estimate',
             'subtasks_count', 'completed_subtasks_count',
             'created_at', 'updated_at',
         ]
@@ -76,7 +77,7 @@ class TaskCreateUpdateSerializer(serializers.ModelSerializer):
             'project', 'epic', 'title', 'description', 'task_type', 'status', 'priority',
             'assigned_to_id', 'complexity_score', 'estimated_hours', 'actual_hours',
             'story_points', 'required_stack', 'required_role',
-            'start_date', 'due_date', 'order', 'tags',
+            'start_date', 'due_date', 'order', 'tags', 'included_in_estimate',
         ]
 
 

@@ -102,6 +102,12 @@ class Task(models.Model):
     order = models.IntegerField(default=0)
     tags = models.JSONField(default=list, blank=True)
 
+    # Estimate management — user can exclude a task from cost/time calculation
+    included_in_estimate = models.BooleanField(
+        default=True,
+        help_text='If False, task is not counted in project cost/time estimation'
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

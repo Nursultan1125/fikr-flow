@@ -1,0 +1,90 @@
+---
+description: Django backend conventions — models, views, serializers, Celery tasks
+globs: backend/**/*.py
+alwaysApply: false
+---
+
+# Django Backend Conventions
+
+## Models
+
+- Use `uuid.uuid4` primary key for every new model.
+- Add `created_at = AutoNow_add`, `updated_at = AutoNow`.
+- `TextChoices` inner classes for enums — use them everywhere.
+- Store AI-generated content (summaries, analysis) in DB to avoid re-spending tokens.
+
+```python
+# ✅ GOOD
+class ProjectDocument(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    summary = models.TextField(blank=True)  # LangChain cached result — zero re-cost
+    processing_status = models.CharField(max_length=20, choices=ProcessingStatus.choices)
+```
+
+## ViewSets
+
+- **Always** filter queryset to only projects accessible by the current user:
+
+```python
+def get_queryset(self):
+    from django.db.models import Q
+    accessible = Project.objects.filter(
+        Q(owner=self.request.user) | Q(members__user=self.request.user)
+    )
+    return MyModel.objects.filter(project__in=accessible)
+```
+
+- Use `get_serializer_class()` to return lightweight serializer for `list`, full for `retrieve`.
+- Custom actions via `@action(detail=True/False, methods=[...], url_path='kebab-case')`.
+
+## Serializers
+
+```python
+# List serializer — minimal fields (fast queries)
+class TaskListSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Task
+        fields = ['id', 'title', 'status', 'priority', 'estimated_hours']
+
+# Detail serializer — full data with nested
+class TaskDetailSerializer(TaskListSerializer):
+    subtasks = SubTaskSerializer(many=True, read_only=True)
+    class Meta(TaskListSerializer.Meta):
+        fields = '__all__'
+```
+
+## Celery Tasks
+
+- Decorate with `@shared_task(bind=True, max_retries=3, default_retry_delay=60)`.
+- Always update model status to `PROCESSING` at the start, `COMPLETED`/`FAILED` at end.
+- All AI calls inside Celery tasks — never in views.
+
+```python
+@shared_task(bind=True, max_retries=3, default_retry_delay=60)
+def analyze_project_task(self, project_id: str, analysis_id: str):
+    try:
+        ...
+    except Exception as exc:
+        analysis.status = 'failed'
+        analysis.save()
+        raise self.retry(exc=exc)
+```
+
+## Migrations
+
+- After adding a field to any model, always create a migration:
+  `python manage.py makemigrations <app_name>`
+- Migration filename convention: `0002_<model>_<field>.py`
+
+## URL Patterns
+
+- API prefix: `api/v1/`
+- Nested resource: `api/v1/projects/<project_pk>/chat/`
+- Router: `DefaultRouter()` in each app's `urls.py`, included in `backend/config/urls.py`
+
+## Settings
+
+- `backend/config/settings/base.py` — common settings
+- New apps → add to `LOCAL_APPS` in `base.py`
+- Secrets via `env()` from `.env` at root
+- `manage.py` lives at project root (not inside `backend/`)

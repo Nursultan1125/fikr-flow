@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, FolderKanban, Search, X, Layers } from 'lucide-react'
+import { Plus, FolderKanban, Search, X, Layers, FileUp, Loader2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { projectsApi } from '../api/projects'
 import type { Project } from '../types'
@@ -70,11 +70,14 @@ function ProjectCard({ project }: { project: Project }) {
 
 function CreateProjectModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
+  const fileRef = useRef<HTMLInputElement>(null)
   const [form, setForm] = useState({
     name: '', description: '', technical_spec: '',
     tech_stack: '', is_partially_implemented: false,
     existing_implementation_notes: '', priority: 'medium' as Project['priority'],
   })
+  const [docParsing, setDocParsing] = useState(false)
+  const [docFilename, setDocFilename] = useState('')
 
   const mutation = useMutation({
     mutationFn: (data: Partial<Project>) => projectsApi.create(data),
@@ -84,6 +87,25 @@ function CreateProjectModal({ onClose }: { onClose: () => void }) {
       onClose()
     },
   })
+
+  const handleDocFile = async (file: File) => {
+    setDocParsing(true)
+    setDocFilename(file.name)
+    try {
+      const res = await projectsApi.parseDocument(file)
+      const text: string = (res as any).data?.text || ''
+      if (!text.trim()) {
+        toast.error('No text could be extracted from the file.')
+        return
+      }
+      setForm((f) => ({ ...f, technical_spec: text }))
+      toast.success(`Text extracted from ${file.name}`)
+    } catch {
+      toast.error('Failed to parse document.')
+    } finally {
+      setDocParsing(false)
+    }
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -118,12 +140,41 @@ function CreateProjectModal({ onClose }: { onClose: () => void }) {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-300 mb-1.5">
-              Technical Specification / TZ
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-sm font-medium text-slate-300">
+                Technical Specification / TZ
+              </label>
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={docParsing}
+                className="flex items-center gap-1.5 text-xs text-brand-400 hover:text-brand-300 transition-colors disabled:opacity-50"
+              >
+                {docParsing
+                  ? <><Loader2 size={13} className="animate-spin" /> Parsing…</>
+                  : <><FileUp size={13} /> Upload DOCX / PDF</>
+                }
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".docx,.pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (file) handleDocFile(file)
+                  e.target.value = ''
+                }}
+              />
+            </div>
+            {docFilename && !docParsing && (
+              <p className="text-xs text-emerald-400 mb-1.5 flex items-center gap-1">
+                <FileUp size={11} /> Loaded from: {docFilename}
+              </p>
+            )}
             <textarea className="input-field h-40 resize-none font-mono text-sm" value={form.technical_spec}
               onChange={(e) => setForm((f) => ({ ...f, technical_spec: e.target.value }))}
-              placeholder="Paste your full technical specification here for AI analysis..." />
+              placeholder="Paste your full technical specification here, or upload a DOCX/PDF above…" />
           </div>
 
           <div className="grid grid-cols-2 gap-3">

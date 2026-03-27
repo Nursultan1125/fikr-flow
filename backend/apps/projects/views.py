@@ -1,14 +1,18 @@
+import json
 from rest_framework import viewsets, status, permissions
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from django.db.models import Q
 from django.utils import timezone
-from .models import Project, ProjectMember, ProjectInvitation
+from .models import Project, ProjectMember, ProjectInvitation, SpecDocument
 from .serializers import (
     ProjectListSerializer, ProjectDetailSerializer,
-    ProjectCreateUpdateSerializer, ProjectMemberSerializer, ProjectInvitationSerializer
+    ProjectCreateUpdateSerializer, ProjectMemberSerializer, ProjectInvitationSerializer,
+    SpecDocumentSerializer,
 )
 from .permissions import IsProjectMember, IsProjectOwnerOrPM
+from .document_parser import extract_text, SUPPORTED_EXTENSIONS
 
 
 class ProjectViewSet(viewsets.ModelViewSet):
@@ -101,6 +105,127 @@ class ProjectViewSet(viewsets.ModelViewSet):
         except Project.DoesNotExist:
             return Response({'detail': 'Invalid share link.'}, status=status.HTTP_404_NOT_FOUND)
 
+    @action(detail=False, methods=['post'], url_path='parse-document',
+            parser_classes=[MultiPartParser, FormParser])
+    def parse_document(self, request):
+        """Parse a DOCX or PDF and return its text without saving."""
+        uploaded = request.FILES.get('file')
+        if not uploaded:
+            return Response({'detail': 'No file provided.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            text = extract_text(uploaded, uploaded.name)
+        except ValueError as e:
+            return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({'detail': f'Failed to parse file: {e}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({'text': text, 'filename': uploaded.name})
+
+    @action(detail=True, methods=['post'], url_path='upload-spec',
+            parser_classes=[MultiPartParser, FormParser])
+    def upload_spec(self, request, pk=None):
+        """Parse a DOCX or PDF and optionally save text to project.technical_spec."""
+        project = self.get_object()
+        uploaded = request.FILES.get('file')
+        if not uploaded:
+            return Response({'detail': 'No file provided.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            text = extract_text(uploaded, uploaded.name)
+        except ValueError as e:
+            return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({'detail': f'Failed to parse file: {e}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        save = request.query_params.get('save', 'false').lower() in ('1', 'true', 'yes')
+        if save:
+            project.technical_spec = text
+            project.save(update_fields=['technical_spec'])
+        return Response({'text': text, 'filename': uploaded.name, 'saved': save})
+
+    @action(detail=True, methods=['post'], url_path='apply-transcript')
+    def apply_transcript(self, request, pk=None):
+        """Copy an audio file transcript into project.technical_spec."""
+        from apps.audio.models import AudioFile
+        project = self.get_object()
+        audio_file_id = request.data.get('audio_file_id')
+        if not audio_file_id:
+            return Response({'detail': 'audio_file_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            audio_file = AudioFile.objects.get(id=audio_file_id, project=project)
+        except AudioFile.DoesNotExist:
+            return Response({'detail': 'Audio file not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if not audio_file.transcript:
+            return Response({'detail': 'No transcript available for this audio file.'}, status=status.HTTP_400_BAD_REQUEST)
+        project.technical_spec = audio_file.transcript
+        project.save(update_fields=['technical_spec'])
+        return Response(ProjectDetailSerializer(project, context={'request': request}).data)
+
+    @action(detail=True, methods=['post'], url_path='generate-spec',
+            parser_classes=[MultiPartParser, FormParser])
+    def generate_spec(self, request, pk=None):
+        """
+        Generate a Technical Specification via Gemini from multiple sources:
+          - files       : one or more .docx / .pdf uploads
+          - audio_ids   : JSON array string of AudioFile UUIDs
+          - extra_text  : free-form additional notes
+        Returns { spec: "..." } without saving — frontend shows it for review.
+        """
+        from apps.audio.models import AudioFile
+        from apps.ai_analysis.gemini_service import gemini_service
+
+        project = self.get_object()
+        sources: list[str] = []
+
+        # --- uploaded documents ---
+        for uploaded in request.FILES.getlist('files'):
+            try:
+                text = extract_text(uploaded, uploaded.name)
+                if text.strip():
+                    sources.append(f"[Document: {uploaded.name}]\n{text}")
+            except ValueError as e:
+                return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            except Exception as e:
+                return Response(
+                    {'detail': f'Failed to parse "{uploaded.name}": {e}'},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+        # --- audio transcripts ---
+        raw_ids = request.data.get('audio_ids', '[]')
+        try:
+            audio_ids = json.loads(raw_ids) if isinstance(raw_ids, str) else raw_ids
+        except (json.JSONDecodeError, TypeError):
+            audio_ids = []
+
+        for audio_id in audio_ids:
+            try:
+                af = AudioFile.objects.get(id=audio_id, project=project)
+                if af.transcript:
+                    label = af.meeting_title or af.original_filename
+                    sources.append(f"[Audio transcript: {label}]\n{af.transcript}")
+            except AudioFile.DoesNotExist:
+                pass
+
+        # --- extra free-form text ---
+        extra = request.data.get('extra_text', '').strip()
+        if extra:
+            sources.append(f"[Additional Notes]\n{extra}")
+
+        if not sources:
+            return Response(
+                {'detail': 'No source materials provided. Upload files, select audio transcripts, or add notes.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        result = gemini_service.generate_technical_spec(
+            sources=sources,
+            project_name=project.name,
+            project_description=project.description,
+        )
+
+        if result['success']:
+            return Response({'spec': result['spec']})
+        return Response({'detail': result['error']}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
     @action(detail=True, methods=['get'], url_path='stats')
     def stats(self, request, pk=None):
         project = self.get_object()
@@ -131,3 +256,34 @@ class ProjectViewSet(viewsets.ModelViewSet):
             ),
             'members_count': project.members.count(),
         })
+
+
+class SpecDocumentViewSet(viewsets.ModelViewSet):
+    """Upload and manage DOCX/PDF documents as TZ source material per project."""
+    serializer_class = SpecDocumentSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+    filterset_fields = ['project']
+    ordering = ['-created_at']
+
+    def get_queryset(self):
+        accessible = Project.objects.filter(
+            Q(owner=self.request.user) | Q(members__user=self.request.user)
+        )
+        return SpecDocument.objects.filter(project__in=accessible)
+
+    def perform_create(self, serializer):
+        uploaded = self.request.FILES.get('file')
+        extracted = ''
+        if uploaded:
+            try:
+                extracted = extract_text(uploaded, uploaded.name)
+                uploaded.seek(0)
+            except Exception:
+                pass
+        serializer.save(
+            uploaded_by=self.request.user,
+            original_filename=uploaded.name if uploaded else '',
+            file_size_bytes=uploaded.size if uploaded else None,
+            extracted_text=extracted,
+        )

@@ -108,6 +108,59 @@ class TaskViewSet(viewsets.ModelViewSet):
             ).data
         return Response(board_data)
 
+    @action(detail=True, methods=['post'], url_path='toggle-estimate')
+    def toggle_estimate(self, request, pk=None):
+        """Include or exclude task from project estimation."""
+        task = self.get_object()
+        task.included_in_estimate = not task.included_in_estimate
+        task.save(update_fields=['included_in_estimate'])
+        return Response({'id': str(task.id), 'included_in_estimate': task.included_in_estimate})
+
+    @action(detail=True, methods=['post'], url_path='split-to-subtasks')
+    def split_to_subtasks(self, request, pk=None):
+        """
+        Split a task into subtasks using LangChain (fallback: raw Gemini).
+        LangChain is cheaper because it uses structured prompts with less overhead.
+        """
+        task = self.get_object()
+        try:
+            lang = getattr(task.project, 'preferred_language', 'ru') or 'ru'
+            count = int(request.data.get('count', 5))
+            count = max(2, min(count, 20))
+            try:
+                from apps.ai_analysis.langchain_service import split_task_with_langchain
+                result = split_task_with_langchain(
+                    task_title=task.title,
+                    task_description=task.description,
+                    estimated_hours=float(task.estimated_hours or 0),
+                    language=lang,
+                    count=count,
+                )
+            except ImportError:
+                from apps.ai_analysis.gemini_service import gemini_service
+                result = gemini_service.split_task_to_subtasks(
+                    task_title=task.title,
+                    task_description=task.description,
+                    estimated_hours=task.estimated_hours,
+                    language=lang,
+                )
+            if not result['success']:
+                return Response({'detail': result.get('error', 'AI error')}, status=status.HTTP_400_BAD_REQUEST)
+            created = []
+            for i, sub in enumerate(result.get('subtasks', [])):
+                from .models import SubTask
+                st = SubTask.objects.create(
+                    task=task,
+                    title=sub['title'],
+                    description=sub.get('description', ''),
+                    estimated_hours=sub.get('estimated_hours', 0),
+                    order=i,
+                )
+                created.append(SubTaskSerializer(st).data)
+            return Response({'subtasks': created}, status=status.HTTP_201_CREATED)
+        except Exception as e:
+            return Response({'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
 
 class SubTaskViewSet(viewsets.ModelViewSet):
     serializer_class = SubTaskSerializer

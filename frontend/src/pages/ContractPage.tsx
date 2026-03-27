@@ -2,7 +2,7 @@ import { useParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { FileText, Plus, RefreshCw, CheckCircle, Edit3, Save } from 'lucide-react'
+import { FileText, Plus, RefreshCw, CheckCircle, Edit3, Save, Shield } from 'lucide-react'
 import { contractsApi } from '../api/analysis'
 import { projectsApi } from '../api/projects'
 import ReactMarkdown from 'react-markdown'
@@ -94,14 +94,18 @@ export default function ContractPage() {
       <div className="flex items-center justify-between mb-8">
         <div>
           <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
-            <FileText className="text-emerald-400" size={24} /> Contract
+            <FileText className="text-emerald-400" size={24} /> Контракт
           </h1>
           <p className="text-slate-400 mt-1">{projectData?.data.name}</p>
+          <div className="flex items-center gap-1.5 mt-2">
+            <Shield size={12} className="text-emerald-400" />
+            <span className="text-xs text-emerald-400/80">Соответствует ГК Кыргызской Республики</span>
+          </div>
         </div>
 
         {!contract ? (
           <button onClick={() => setShowCreate(true)} className="btn-primary flex items-center gap-2">
-            <Plus size={15} /> Generate Contract
+            <Plus size={15} /> Создать контракт
           </button>
         ) : (
           <div className="flex gap-2">
@@ -132,35 +136,38 @@ export default function ContractPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
             className="glass-card p-6 w-full max-w-lg">
-            <h3 className="font-semibold text-slate-100 mb-5">Contract Parties</h3>
+            <h3 className="font-semibold text-slate-100 mb-1">Стороны договора</h3>
+            <p className="text-xs text-emerald-400/70 mb-4 flex items-center gap-1">
+              <Shield size={11} /> Договор составляется по нормам ГК Кыргызской Республики
+            </p>
             <div className="space-y-4">
               <div>
-                <p className="text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Client</p>
+                <p className="text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Заказчик</p>
                 <div className="space-y-2">
-                  <input className="input-field" placeholder="Client Name"
+                  <input className="input-field" placeholder="ФИО заказчика"
                     value={createForm.client_name} onChange={(e) => setCreateForm((f) => ({ ...f, client_name: e.target.value }))} />
-                  <input className="input-field" type="email" placeholder="Client Email"
+                  <input className="input-field" type="email" placeholder="Email заказчика"
                     value={createForm.client_email} onChange={(e) => setCreateForm((f) => ({ ...f, client_email: e.target.value }))} />
-                  <input className="input-field" placeholder="Client Company"
+                  <input className="input-field" placeholder="Компания / организация"
                     value={createForm.client_company} onChange={(e) => setCreateForm((f) => ({ ...f, client_company: e.target.value }))} />
                 </div>
               </div>
               <div>
-                <p className="text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Developer / Contractor</p>
+                <p className="text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Исполнитель / Подрядчик</p>
                 <div className="space-y-2">
-                  <input className="input-field" placeholder="Developer Name"
+                  <input className="input-field" placeholder="ФИО разработчика"
                     value={createForm.developer_name} onChange={(e) => setCreateForm((f) => ({ ...f, developer_name: e.target.value }))} />
-                  <input className="input-field" type="email" placeholder="Developer Email"
+                  <input className="input-field" type="email" placeholder="Email разработчика"
                     value={createForm.developer_email} onChange={(e) => setCreateForm((f) => ({ ...f, developer_email: e.target.value }))} />
-                  <input className="input-field" placeholder="Company Name"
+                  <input className="input-field" placeholder="Наименование компании"
                     value={createForm.developer_company} onChange={(e) => setCreateForm((f) => ({ ...f, developer_company: e.target.value }))} />
                 </div>
               </div>
               <div className="flex gap-3 pt-2">
-                <button onClick={() => setShowCreate(false)} className="btn-secondary flex-1">Cancel</button>
+                <button onClick={() => setShowCreate(false)} className="btn-secondary flex-1">Отмена</button>
                 <button onClick={() => createMutation.mutate(createForm as unknown as Record<string, unknown>)}
                   disabled={createMutation.isPending} className="btn-primary flex-1">
-                  {createMutation.isPending ? 'Generating...' : 'Generate with AI'}
+                  {createMutation.isPending ? 'Генерирую...' : 'Создать контракт AI'}
                 </button>
               </div>
             </div>
@@ -175,9 +182,12 @@ export default function ContractPage() {
       ) : !contract ? (
         <div className="glass-card p-16 text-center">
           <FileText size={56} className="mx-auto text-slate-700 mb-4" />
-          <h3 className="text-lg font-semibold text-slate-400 mb-2">No contract yet</h3>
-          <p className="text-slate-500 mb-6">Generate an AI-powered contract based on your project analysis</p>
-          <button onClick={() => setShowCreate(true)} className="btn-primary">Generate Contract</button>
+          <h3 className="text-lg font-semibold text-slate-400 mb-2">Контракт не создан</h3>
+          <p className="text-slate-500 mb-2">Создайте контракт на основе AI-анализа проекта</p>
+          <p className="text-xs text-emerald-400/60 mb-6 flex items-center justify-center gap-1">
+            <Shield size={11} /> Соответствует нормам ГК Кыргызской Республики
+          </p>
+          <button onClick={() => setShowCreate(true)} className="btn-primary">Создать контракт</button>
         </div>
       ) : (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5">
@@ -201,14 +211,14 @@ export default function ContractPage() {
                 <button onClick={() => signClientMutation.mutate(contract.id)}
                   disabled={signClientMutation.isPending}
                   className="btn-secondary text-xs py-1.5 flex items-center gap-1.5">
-                  <CheckCircle size={12} /> Sign as Client
+                  <CheckCircle size={12} /> Подписать как заказчик
                 </button>
               )}
               {!contract.developer_signed_at && (
                 <button onClick={() => signDevMutation.mutate(contract.id)}
                   disabled={signDevMutation.isPending}
                   className="btn-secondary text-xs py-1.5 flex items-center gap-1.5">
-                  <CheckCircle size={12} /> Sign as Developer
+                  <CheckCircle size={12} /> Подписать как исполнитель
                 </button>
               )}
             </div>
@@ -217,25 +227,25 @@ export default function ContractPage() {
           {/* Signatures */}
           <div className="grid grid-cols-2 gap-4">
             <div className={`glass-card p-4 ${contract.client_signed_at ? 'border-emerald-700/30' : ''}`}>
-              <p className="text-xs text-slate-500 mb-1">Client Signature</p>
+              <p className="text-xs text-slate-500 mb-1">Подпись заказчика</p>
               <p className="text-sm font-medium text-slate-200">{contract.client_name || '—'}</p>
               {contract.client_signed_at ? (
                 <p className="text-xs text-emerald-400 mt-1 flex items-center gap-1">
-                  <CheckCircle size={11} /> Signed {new Date(contract.client_signed_at).toLocaleDateString()}
+                  <CheckCircle size={11} /> Подписано {new Date(contract.client_signed_at).toLocaleDateString('ru-RU')}
                 </p>
               ) : (
-                <p className="text-xs text-slate-500 mt-1">Not signed</p>
+                <p className="text-xs text-slate-500 mt-1">Не подписано</p>
               )}
             </div>
             <div className={`glass-card p-4 ${contract.developer_signed_at ? 'border-emerald-700/30' : ''}`}>
-              <p className="text-xs text-slate-500 mb-1">Developer Signature</p>
+              <p className="text-xs text-slate-500 mb-1">Подпись исполнителя</p>
               <p className="text-sm font-medium text-slate-200">{contract.developer_name || '—'}</p>
               {contract.developer_signed_at ? (
                 <p className="text-xs text-emerald-400 mt-1 flex items-center gap-1">
-                  <CheckCircle size={11} /> Signed {new Date(contract.developer_signed_at).toLocaleDateString()}
+                  <CheckCircle size={11} /> Подписано {new Date(contract.developer_signed_at).toLocaleDateString('ru-RU')}
                 </p>
               ) : (
-                <p className="text-xs text-slate-500 mt-1">Not signed</p>
+                <p className="text-xs text-slate-500 mt-1">Не подписано</p>
               )}
             </div>
           </div>

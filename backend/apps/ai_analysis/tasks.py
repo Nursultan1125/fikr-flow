@@ -1,17 +1,21 @@
 """Celery tasks for AI analysis."""
 import logging
 from celery import shared_task
-from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
 def analyze_project_task(self, project_id: str, analysis_id: str):
-    """Run Gemini analysis for a project in the background."""
+    """
+    Run AI analysis for a project in the background.
+
+    Uses LangChain (with fallback to raw Gemini):
+    - LangChain builds optimised context (document summaries, not full text)
+    - Typical token usage: ~5-10k instead of 50-100k with raw approach
+    """
     from apps.projects.models import Project
     from apps.ai_analysis.models import ProjectAnalysis
-    from apps.ai_analysis.gemini_service import gemini_service
     from apps.tasks.models import Epic, Task, SubTask
 
     try:
@@ -20,7 +24,17 @@ def analyze_project_task(self, project_id: str, analysis_id: str):
         analysis.status = ProjectAnalysis.AnalysisStatus.PROCESSING
         analysis.save(update_fields=['status'])
 
-        result = gemini_service.analyze_project(project)
+        lang = getattr(project, 'preferred_language', 'ru') or 'ru'
+
+        # Try LangChain first; fallback to raw Gemini service
+        try:
+            from apps.ai_analysis.langchain_service import analyse_project_with_langchain
+            result = analyse_project_with_langchain(project, language=lang)
+        except ImportError:
+            from apps.ai_analysis.gemini_service import gemini_service
+            from apps.ai_analysis.context_builder import build_project_context
+            full_context = build_project_context(project)
+            result = gemini_service.analyze_project(project, full_context=full_context)
 
         if not result['success']:
             analysis.status = ProjectAnalysis.AnalysisStatus.FAILED
@@ -48,6 +62,7 @@ def analyze_project_task(self, project_id: str, analysis_id: str):
         analysis.suggested_milestones = data.get('suggested_milestones', [])
         analysis.risks = data.get('risks', [])
         analysis.recommendations = data.get('recommendations', [])
+        analysis.executive_summary = data.get('executive_summary', '')
         analysis.status = ProjectAnalysis.AnalysisStatus.COMPLETED
         analysis.save()
 
@@ -243,11 +258,15 @@ def generate_contract_task(self, contract_id: str):
             status='completed'
         ).order_by('-created_at').first()
 
+        from apps.ai_analysis.context_builder import build_project_context
+        scope = build_project_context(project)
+        lang = getattr(project, 'preferred_language', 'ru')
+
         result = gemini_service.generate_contract(
             project_name=project.name,
             client_name=contract.client_name or 'Client',
             developer_name=contract.developer_name or 'Development Team',
-            scope=project.technical_spec or project.description,
+            scope=scope,
             price_min=float(latest_analysis.price_min) if latest_analysis else float(project.budget_min or 0),
             price_max=float(latest_analysis.price_max) if latest_analysis else float(project.budget_max or 0),
             currency=project.currency,
@@ -255,6 +274,7 @@ def generate_contract_task(self, contract_id: str):
             timeline_max=latest_analysis.timeline_days_max if latest_analysis else 90,
             tech_stack=project.tech_stack or [],
             milestones=latest_analysis.suggested_milestones if latest_analysis else [],
+            language=lang,
         )
 
         if result['success']:
@@ -267,4 +287,39 @@ def generate_contract_task(self, contract_id: str):
 
     except Exception as exc:
         logger.error(f"Contract generation failed: {exc}")
+        raise self.retry(exc=exc)
+
+
+@shared_task(bind=True, max_retries=2)
+def generate_tz_task(self, project_id: str):
+    """
+    Generate professional Technical Specification (GOST 34.602-89 structure).
+    Uses LangChain with optimised context to minimise token spend.
+    """
+    from apps.projects.models import Project
+
+    try:
+        project = Project.objects.get(id=project_id)
+        lang = getattr(project, 'preferred_language', 'ru') or 'ru'
+
+        try:
+            from apps.ai_analysis.langchain_service import generate_tz_with_langchain
+            result = generate_tz_with_langchain(project, language=lang)
+        except ImportError:
+            from apps.ai_analysis.gemini_service import gemini_service
+            from apps.ai_analysis.context_builder import build_project_context
+            full_context = build_project_context(project)
+            result = gemini_service.generate_professional_tz(project, full_context=full_context)
+
+        if result['success']:
+            project.technical_spec = result['content']
+            project.save(update_fields=['technical_spec'])
+            logger.info(f"TZ generated for project {project_id}")
+            return {'success': True}
+        else:
+            logger.error(f"TZ generation failed: {result.get('error')}")
+            return {'success': False, 'error': result.get('error')}
+
+    except Exception as exc:
+        logger.error(f"TZ task failed: {exc}")
         raise self.retry(exc=exc)

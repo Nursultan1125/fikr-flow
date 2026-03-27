@@ -1,0 +1,112 @@
+---
+description: Environment setup, Docker, .env secrets, running the project locally
+alwaysApply: false
+globs: docker-compose.yml,pyproject.toml,.env*,start.ps1
+---
+
+# Environment & Infrastructure
+
+## .env location
+
+`.env` lives at project **root** (`msk/.env`), loaded by `backend/config/settings/base.py`:
+
+```python
+ROOT_DIR = BASE_DIR.parent   # backend/ → msk/
+environ.Env.read_env(ROOT_DIR / '.env')
+```
+
+Required keys (see `.env.example`):
+
+```env
+SECRET_KEY=
+DEBUG=True
+ALLOWED_HOSTS=localhost,127.0.0.1
+DATABASE_URL=postgres://user:pass@localhost:5432/taskparser
+REDIS_URL=redis://localhost:6379/0
+GEMINI_API_KEY=             # Google AI Studio — free tier available
+WHISPER_MODEL=base          # tiny|base|small|medium|large
+```
+
+## manage.py location
+
+`manage.py` is at **project root** (`msk/manage.py`), not inside `backend/`.
+Always run Django commands from `msk/`:
+
+```bash
+python manage.py migrate
+python manage.py runserver
+python manage.py makemigrations <app>
+```
+
+## Poetry (primary dependency manager)
+
+```bash
+# Install all deps
+poetry install
+
+# Add new package
+poetry add langchain
+
+# Run anything
+poetry run python manage.py runserver
+```
+
+## pyproject.toml dependency sections
+
+```toml
+[tool.poetry.dependencies]  ← production deps
+[tool.poetry.group.dev.dependencies]  ← dev-only
+```
+
+`backend/requirements.txt` — secondary reference, kept in sync manually.
+**`pyproject.toml` is the source of truth.**
+
+## Docker Compose services
+
+```yaml
+services:
+  db:       PostgreSQL
+  redis:    Redis (broker + cache)
+  web:      Django + WhiteNoise (serves React build)
+  celery:   Celery worker
+  beat:     Celery Beat (periodic tasks)
+```
+
+## Celery
+
+Broker + result backend = Redis.
+
+```python
+# In Celery task
+from celery import shared_task
+
+@shared_task(bind=True, max_retries=3, default_retry_delay=60)
+def my_task(self, ...):
+    ...
+    raise self.retry(exc=exc)
+```
+
+## WhiteNoise
+
+Serves React static build. React must be built first:
+
+```bash
+cd frontend && npm run build
+# WhiteNoise serves frontend/dist/ as static
+```
+
+## Whisper
+
+Runs **locally** — no API key needed. First run downloads model:
+
+```
+WHISPER_MODEL=base   → ~145 MB download on first use
+WHISPER_MODEL=small  → ~460 MB, better quality
+```
+
+## LangChain / Gemini
+
+Uses same `GEMINI_API_KEY` — no extra keys needed.
+`langchain-google-genai` wraps the Gemini API.
+
+Model used: `gemini-1.5-pro` (free tier: 15 req/min, 1M tokens/day).

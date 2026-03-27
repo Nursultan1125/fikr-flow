@@ -1,6 +1,7 @@
 import uuid
 from django.db import models
 from django.conf import settings
+from django.utils import timezone
 
 
 class Project(models.Model):
@@ -42,6 +43,25 @@ class Project(models.Model):
     # Sharing
     share_token = models.UUIDField(default=uuid.uuid4, unique=True)
     is_public = models.BooleanField(default=False)
+
+    # Language preference for AI output
+    class Language(models.TextChoices):
+        RUSSIAN = 'ru', 'Русский'
+        ENGLISH = 'en', 'English'
+
+    preferred_language = models.CharField(
+        max_length=5, choices=Language.choices, default=Language.RUSSIAN
+    )
+
+    # Developer hourly rate ($/hour for cost estimation)
+    developer_rate = models.DecimalField(
+        max_digits=8, decimal_places=2, null=True, blank=True,
+        help_text='Default developer hourly rate in USD'
+    )
+    hourly_rates_by_role = models.JSONField(
+        default=dict, blank=True,
+        help_text='Per-role hourly rates: {"developer": 50, "designer": 40, "qa": 35}'
+    )
 
     # Budget & Timeline
     budget_min = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
@@ -121,3 +141,25 @@ class ProjectInvitation(models.Model):
 
     def __str__(self):
         return f"Invite {self.email} to {self.project.name}"
+
+
+class SpecDocument(models.Model):
+    """Uploaded DOCX/PDF document attached to a project as source material for TZ."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='spec_documents')
+    file = models.FileField(upload_to='spec_documents/')
+    original_filename = models.CharField(max_length=255)
+    file_size_bytes = models.BigIntegerField(null=True, blank=True)
+    extracted_text = models.TextField(blank=True, help_text='Text extracted from the document')
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'spec_documents'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.original_filename} — {self.project.name}"

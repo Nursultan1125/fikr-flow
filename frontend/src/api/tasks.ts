@@ -40,4 +40,12 @@ export const tasksApi = {
   // Comments
   addComment: (taskId: string, content: string) =>
     apiClient.post(`/tasks/${taskId}/comments/`, { content }),
+
+  // Estimate management
+  toggleEstimate: (taskId: string) =>
+    apiClient.post<{ id: string; included_in_estimate: boolean }>(`/tasks/${taskId}/toggle-estimate/`),
+
+  // AI split to subtasks — count: how many subtasks to generate (2–20)
+  splitToSubtasks: (taskId: string, count: number = 5) =>
+    apiClient.post<{ subtasks: SubTask[] }>(`/tasks/${taskId}/split-to-subtasks/`, { count }),
 }

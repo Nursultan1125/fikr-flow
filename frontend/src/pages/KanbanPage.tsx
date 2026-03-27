@@ -2,10 +2,14 @@ import { useParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { useState } from 'react'
-import { Plus, X, Clock, Flame } from 'lucide-react'
+import {
+  Plus, X, Clock, Flame, ChevronDown,
+  Tag, Users, Calendar, CheckSquare,
+  Trash2,
+} from 'lucide-react'
 import { tasksApi } from '../api/tasks'
 import { projectsApi } from '../api/projects'
-import type { Task, TaskPriority, TaskStatus, TaskType } from '../types'
+import type { Task, TaskPriority, TaskStatus, TaskType, SubTask } from '../types'
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd'
 import toast from 'react-hot-toast'
 import { clsx } from 'clsx'
@@ -23,7 +27,7 @@ const priorityColors: Record<string, string> = {
   low: '#64748b', medium: '#f59e0b', high: '#f97316', critical: '#ef4444',
 }
 
-function TaskCard({ task, index }: { task: Task; index: number }) {
+function TaskCard({ task, index, onOpen }: { task: Task; index: number; onOpen: (t: Task) => void }) {
   return (
     <Draggable draggableId={task.id} index={index}>
       {(provided, snapshot) => (
@@ -32,12 +36,18 @@ function TaskCard({ task, index }: { task: Task; index: number }) {
           {...provided.draggableProps}
           {...provided.dragHandleProps}
           className={clsx(
-            'glass-card p-3 mb-2 cursor-grab active:cursor-grabbing transition-shadow',
+            'glass-card p-3 mb-2 cursor-grab active:cursor-grabbing transition-shadow group',
             snapshot.isDragging && 'shadow-glow ring-1 ring-brand-500/50'
           )}
         >
           <div className="flex items-start justify-between gap-2 mb-2">
-            <p className="text-sm font-medium text-slate-200 leading-snug line-clamp-2">{task.title}</p>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onOpen(task) }}
+              className="text-sm font-medium text-slate-200 leading-snug line-clamp-2 text-left hover:text-brand-300 transition-colors"
+            >
+              {task.title}
+            </button>
             <div className="w-2 h-2 rounded-full flex-shrink-0 mt-1.5"
               style={{ backgroundColor: priorityColors[task.priority] || '#64748b' }} />
           </div>
@@ -56,9 +66,7 @@ function TaskCard({ task, index }: { task: Task; index: number }) {
               <span>{task.estimated_hours}h</span>
             </div>
             <div className="flex items-center gap-2">
-              {task.complexity_score >= 8 && (
-                <Flame size={12} className="text-red-400" />
-              )}
+              {task.complexity_score >= 8 && <Flame size={12} className="text-red-400" />}
               {task.subtasks_count > 0 && (
                 <span className="text-xs text-slate-500">
                   {task.completed_subtasks_count}/{task.subtasks_count}
@@ -74,6 +82,215 @@ function TaskCard({ task, index }: { task: Task; index: number }) {
         </div>
       )}
     </Draggable>
+  )
+}
+
+/* ── Task Detail Modal ─────────────────────────────────────────────────────── */
+function TaskDetailModal({ taskId, projectId, onClose }: {
+  taskId: string; projectId: string; onClose: () => void
+}) {
+  const queryClient = useQueryClient()
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['task', taskId],
+    queryFn: () => tasksApi.get(taskId),
+  })
+  const task: Task | undefined = (data as any)?.data
+
+  const updateMutation = useMutation({
+    mutationFn: (payload: Partial<Task>) => tasksApi.update(taskId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['task', taskId] })
+      queryClient.invalidateQueries({ queryKey: ['board', projectId] })
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: () => tasksApi.delete(taskId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['board', projectId] })
+      toast.success('Task deleted')
+      onClose()
+    },
+  })
+
+  const subtaskMutation = useMutation({
+    mutationFn: ({ done, id }: { done: boolean; id: string }) =>
+      tasksApi.updateSubTask(id, { status: done ? 'done' : 'todo' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['task', taskId] }),
+  })
+
+  if (isLoading || !task) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+        <div className="glass-card p-10 flex items-center gap-3">
+          <div className="w-5 h-5 border-2 border-brand-500/30 border-t-brand-500 rounded-full animate-spin" />
+          <span className="text-slate-400 text-sm">Loading…</span>
+        </div>
+      </div>
+    )
+  }
+
+  const statusOptions: TaskStatus[] = ['backlog', 'todo', 'in_progress', 'review', 'testing', 'done']
+  const subtasks: SubTask[] = task.subtasks || []
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className="glass-card w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between p-5 border-b border-slate-800 gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-2.5 h-2.5 rounded-full mt-1.5 flex-shrink-0"
+              style={{ backgroundColor: priorityColors[task.priority] || '#64748b' }} />
+            <h2 className="text-base font-bold text-slate-100 leading-snug">{task.title}</h2>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <button
+              onClick={() => { if (confirm('Delete this task?')) deleteMutation.mutate() }}
+              className="p-1.5 text-slate-600 hover:text-red-400 transition-colors"
+            >
+              <Trash2 size={15} />
+            </button>
+            <button onClick={onClose} className="btn-ghost p-1.5"><X size={16} /></button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Meta row */}
+          <div className="flex flex-wrap gap-2">
+            {/* Status */}
+            <div className="relative group/sel">
+              <select
+                className="input-field text-xs py-1.5 px-3 pr-7 appearance-none"
+                value={task.status}
+                onChange={(e) => updateMutation.mutate({ status: e.target.value as TaskStatus })}
+              >
+                {statusOptions.map((s) => (
+                  <option key={s} value={s}>{s.replace('_', ' ')}</option>
+                ))}
+              </select>
+              <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-slate-500" />
+            </div>
+            {/* Priority badge */}
+            <span className="text-xs px-2.5 py-1 rounded-lg border capitalize"
+              style={{
+                color: priorityColors[task.priority],
+                borderColor: `${priorityColors[task.priority]}40`,
+                backgroundColor: `${priorityColors[task.priority]}15`,
+              }}>
+              {task.priority}
+            </span>
+            {/* Type */}
+            <span className="badge bg-slate-800 text-slate-400 text-xs capitalize">
+              {task.task_type.replace('_', ' ')}
+            </span>
+            {/* Hours */}
+            <span className="badge bg-slate-800 text-slate-400 text-xs flex items-center gap-1">
+              <Clock size={10} /> {task.estimated_hours}h
+            </span>
+            {task.complexity_score > 0 && (
+              <span className="badge bg-slate-800 text-slate-400 text-xs flex items-center gap-1">
+                <Flame size={10} /> complexity {task.complexity_score}
+              </span>
+            )}
+          </div>
+
+          {/* Description */}
+          {task.description ? (
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Description</p>
+              <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap bg-surface-900/50 rounded-xl p-4">
+                {task.description}
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-600 italic">No description provided.</p>
+          )}
+
+          {/* Assignee */}
+          {task.assigned_to && (
+            <div className="flex items-center gap-2">
+              <Users size={13} className="text-slate-500" />
+              <span className="text-sm text-slate-400">
+                Assigned to <span className="text-slate-200 font-medium">{task.assigned_to.full_name || task.assigned_to.email}</span>
+              </span>
+            </div>
+          )}
+
+          {/* Stack */}
+          {task.required_stack.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <Tag size={11} /> Required Stack
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {task.required_stack.map((t) => (
+                  <span key={t} className="badge bg-brand-900/30 text-brand-300 border border-brand-700/30 text-xs">{t}</span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Dates */}
+          {(task.start_date || task.due_date) && (
+            <div className="flex gap-4 text-xs text-slate-400">
+              <Calendar size={12} className="mt-0.5 text-slate-500" />
+              {task.start_date && <span>Start: {task.start_date}</span>}
+              {task.due_date && <span>Due: {task.due_date}</span>}
+            </div>
+          )}
+
+          {/* Subtasks */}
+          {subtasks.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <CheckSquare size={11} /> Subtasks ({subtasks.filter(s => s.status === 'done').length}/{subtasks.length})
+              </p>
+              <div className="space-y-1.5">
+                {subtasks.map((st) => (
+                  <button
+                    key={st.id}
+                    onClick={() => subtaskMutation.mutate({ id: st.id, done: st.status !== 'done' })}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-surface-800 transition-colors text-left"
+                  >
+                    <div className={clsx(
+                      'w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors',
+                      st.status === 'done'
+                        ? 'border-emerald-500 bg-emerald-500/20'
+                        : 'border-slate-600',
+                    )}>
+                      {st.status === 'done' && <div className="w-2 h-2 rounded-sm bg-emerald-400" />}
+                    </div>
+                    <span className={clsx(
+                      'text-sm transition-colors',
+                      st.status === 'done' ? 'line-through text-slate-600' : 'text-slate-300',
+                    )}>
+                      {st.title}
+                    </span>
+                    {st.estimated_hours > 0 && (
+                      <span className="text-xs text-slate-600 ml-auto">{st.estimated_hours}h</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Tags */}
+          {task.tags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {task.tags.map((tag) => (
+                <span key={tag} className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">#{tag}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -149,6 +366,7 @@ export default function KanbanPage() {
   const { id: projectId } = useParams<{ id: string }>()
   const queryClient = useQueryClient()
   const [addingToStatus, setAddingToStatus] = useState<TaskStatus | null>(null)
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null)
 
   const { data: projectData } = useQuery({
     queryKey: ['project', projectId],
@@ -226,7 +444,7 @@ export default function KanbanPage() {
                         )}
                       >
                         {tasks.map((task, index) => (
-                          <TaskCard key={task.id} task={task} index={index} />
+                          <TaskCard key={task.id} task={task} index={index} onOpen={(t) => setDetailTaskId(t.id)} />
                         ))}
                         {provided.placeholder}
                       </div>
@@ -244,6 +462,14 @@ export default function KanbanPage() {
           projectId={projectId!}
           defaultStatus={addingToStatus}
           onClose={() => setAddingToStatus(null)}
+        />
+      )}
+
+      {detailTaskId && (
+        <TaskDetailModal
+          taskId={detailTaskId}
+          projectId={projectId!}
+          onClose={() => setDetailTaskId(null)}
         />
       )}
     </div>

@@ -1,0 +1,158 @@
+---
+description: React/TypeScript frontend conventions — components, API calls, types, UI patterns
+globs: frontend/src/**
+alwaysApply: false
+---
+
+# React Frontend Conventions
+
+## Stack
+
+- **React 18** + **Vite** + **TypeScript** (strict mode)
+- **TailwindCSS** for all styling — no separate CSS files
+- **axios** via `apiClient` (`frontend/src/api/client.ts`) — never use `fetch` directly
+- **react-hot-toast** for notifications
+
+## TypeScript types
+
+All shared interfaces live in `frontend/src/types/index.ts`.
+When adding a new backend model — add its interface here first.
+
+```typescript
+// ✅ GOOD — interface in types/index.ts
+export interface ProjectDocument {
+  id: string
+  original_filename: string
+  document_type: 'pdf' | 'docx' | 'doc' | 'txt' | 'other'
+  processing_status: 'uploaded' | 'processing' | 'completed' | 'failed'
+  summary: string
+  word_count: number | null
+  created_at: string
+}
+```
+
+## API modules
+
+Each Django app has a corresponding file in `frontend/src/api/`:
+
+```
+api/
+  client.ts      — axios instance with JWT interceptors + auto token refresh
+  projects.ts    — CRUD for Project
+  tasks.ts       — Epic, Task, SubTask + toggleEstimate, splitToSubtasks
+  analysis.ts    — ProjectAnalysis + generateTz, costSummary
+  audio.ts       — AudioFile + reprocess, checkStatus
+  documents.ts   — ProjectDocument + reprocess, getExtractedText
+  chat.ts        — ChatMessage + clearHistory
+  contracts.ts   — Contract + generate, sign
+```
+
+Pattern for every API function:
+
+```typescript
+// ✅ GOOD
+export const documentsApi = {
+  list: (projectId: string) =>
+    apiClient.get<ProjectDocument[]>(`/documents/?project=${projectId}`),
+
+  upload: (projectId: string, file: File) => {
+    const fd = new FormData()
+    fd.append('project', projectId)
+    fd.append('file', file)
+    return apiClient.post<ProjectDocument>('/documents/', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
+
+  delete: (id: string) => apiClient.delete(`/documents/${id}/`),
+}
+```
+
+## Components / Pages
+
+- Pages live in `frontend/src/pages/`
+- Reusable components in `frontend/src/components/`
+- Use functional components + hooks only
+
+```typescript
+// ✅ GOOD pattern
+const DocumentRow: React.FC<{ doc: ProjectDocument; onDelete: () => void }> = ({
+  doc,
+  onDelete,
+}) => {
+  const [loading, setLoading] = useState(false)
+  ...
+}
+```
+
+## Loading / Error states
+
+Every API call must have a loading indicator and error handling:
+
+```typescript
+const [loading, setLoading] = useState(false)
+
+const handleAction = async () => {
+  setLoading(true)
+  try {
+    await someApi.doSomething()
+    toast.success('Готово')
+  } catch {
+    // apiClient interceptor already shows toast, no double toast needed
+  } finally {
+    setLoading(false)
+  }
+}
+```
+
+## Background task polling
+
+For Celery-backed actions (analysis, transcription, document processing):
+
+```typescript
+useEffect(() => {
+  if (status !== 'processing') return
+  const interval = setInterval(async () => {
+    const { data } = await analysisApi.getStatus(analysisId)
+    if (data.status !== 'processing') {
+      clearInterval(interval)
+      setAnalysis(data)
+    }
+  }, 3000) // poll every 3s
+  return () => clearInterval(interval)
+}, [status])
+```
+
+## UI text language
+
+All UI labels, buttons, messages — **Russian** (project default language).
+Use English only for technical identifiers (status values, API keys).
+
+```tsx
+// ✅ GOOD
+<button>Запустить анализ</button>
+<span>Обработка...</span>
+<p>Загрузите документ для начала работы</p>
+```
+
+## TailwindCSS patterns
+
+```tsx
+// Status badge
+const statusColor = {
+  completed: 'bg-green-100 text-green-800',
+  processing: 'bg-yellow-100 text-yellow-800',
+  failed: 'bg-red-100 text-red-800',
+  uploaded: 'bg-gray-100 text-gray-700',
+}
+
+<span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColor[doc.processing_status]}`}>
+  {doc.processing_status}
+</span>
+```
+
+## React Router routes
+
+All routes defined in `frontend/src/App.tsx`.
+Private routes wrapped in auth guard.
+Pattern: `/projects/:id/<sub-page>` for project sub-pages.

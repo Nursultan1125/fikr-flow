@@ -1,0 +1,84 @@
+---
+description: Checklist for adding new features — Django app, Celery task, API endpoint, frontend page
+alwaysApply: true
+---
+
+# New Feature Checklist
+
+## Adding a new Django app
+
+```
+1. mkdir backend/apps/<name>
+2. Create: __init__.py, models.py, serializers.py, views.py, urls.py, admin.py
+3. Create: migrations/__init__.py  migrations/0001_initial.py
+4. Add 'apps.<name>' to LOCAL_APPS in backend/config/settings/base.py
+5. Add path('api/v1/<name>/', include('apps.<name>.urls')) in backend/config/urls.py
+```
+
+## Adding a model field
+
+```
+1. Add field to models.py
+2. Run: python manage.py makemigrations <app>
+3. Update serializer fields list
+4. Update TypeScript interface in frontend/src/types/index.ts
+5. Update 04-data-models.mdc reference
+```
+
+## Adding an AI feature
+
+```
+1. Add function to backend/apps/ai_analysis/langchain_service.py
+2. Add Celery task in backend/apps/ai_analysis/tasks.py (async wrapper)
+3. Add @action endpoint in the relevant ViewSet
+4. Add API function in frontend/src/api/<module>.ts
+5. Wire UI: loading state + polling if async + toast notifications
+```
+
+## API endpoint naming
+
+```
+GET    /api/v1/<resource>/           — list
+POST   /api/v1/<resource>/           — create
+GET    /api/v1/<resource>/{id}/      — retrieve
+PATCH  /api/v1/<resource>/{id}/      — partial update
+DELETE /api/v1/<resource>/{id}/      — delete
+POST   /api/v1/<resource>/{id}/run-analysis/  — custom action (kebab-case)
+```
+
+## LangChain feature pattern
+
+```python
+# In langchain_service.py
+def my_new_ai_feature(project, language: str = 'ru') -> dict:
+    context = build_optimised_context(project, language=language)
+    prompt = ChatPromptTemplate.from_messages([...])
+    chain = prompt | _get_llm() | StrOutputParser()
+    try:
+        result = chain.invoke({'context': context})
+        return {'success': True, 'data': result}
+    except Exception as e:
+        logger.error(f"my_new_ai_feature error: {e}")
+        return {'success': False, 'error': str(e)}
+
+# In tasks.py — always wrap with LangChain-first, Gemini fallback
+@shared_task(bind=True, max_retries=2)
+def my_new_task(self, project_id: str):
+    project = Project.objects.get(id=project_id)
+    lang = getattr(project, 'preferred_language', 'ru') or 'ru'
+    try:
+        from apps.ai_analysis.langchain_service import my_new_ai_feature
+        result = my_new_ai_feature(project, language=lang)
+    except ImportError:
+        # raw Gemini fallback
+        ...
+```
+
+## Do NOT
+
+- Call `gemini_service` directly in views — use Celery tasks
+- Manually concatenate project text — use `build_project_context()`
+- Store full extracted_text in context — use LangChain summaries
+- Hardcode language — always read `project.preferred_language`
+- Return more than 2 serializer fields in list endpoints unnecessarily
+- Create `.env` file or commit secrets

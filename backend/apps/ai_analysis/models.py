@@ -42,9 +42,12 @@ class ProjectAnalysis(models.Model):
     timeline_breakdown = models.JSONField(default=dict)
     suggested_milestones = models.JSONField(default=list)
 
-    # Risks
+    # Risks & recommendations
     risks = models.JSONField(default=list)
     recommendations = models.JSONField(default=list)
+
+    # Executive summary (short text for the client)
+    executive_summary = models.TextField(blank=True)
 
     # Raw AI output
     raw_analysis = models.TextField(blank=True)

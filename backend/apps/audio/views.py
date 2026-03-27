@@ -11,6 +11,9 @@ from apps.ai_analysis.tasks import process_audio_task
 class AudioFileViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
+    filterset_fields = ['project', 'processing_status']
+    ordering_fields = ['created_at']
+    ordering = ['-created_at']
 
     def get_queryset(self):
         from apps.projects.models import Project
@@ -56,6 +59,81 @@ class AudioFileViewSet(viewsets.ModelViewSet):
             engine,
         )
         return Response({'detail': f'Reprocessing started with engine: {engine}.'})
+
+    @action(detail=True, methods=['post'], url_path='create-tasks',
+            parser_classes=[JSONParser])
+    def create_tasks(self, request, pk=None):
+        """
+        Create Epics/Tasks/SubTasks from a user-selected subset of extracted_tasks_data.
+
+        Body:
+            {
+              "selections": [
+                {"epic_index": 0, "task_indices": [0, 2]},
+                {"epic_index": 1, "task_indices": [0, 1, 2]}
+              ]
+            }
+        Omit an epic entirely to skip it.
+        """
+        from apps.ai_analysis.tasks import _create_tasks_from_data
+        from apps.tasks.models import Epic, Task, SubTask
+
+        audio_file = self.get_object()
+        if not audio_file.extracted_tasks_data:
+            return Response(
+                {'detail': 'No extracted task data available.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        selections = request.data.get('selections', [])
+        if not selections:
+            return Response(
+                {'detail': 'selections list is required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        project = audio_file.project
+        all_epics = audio_file.extracted_tasks_data.get('epics', [])
+        created_epics, created_tasks, created_subtasks = 0, 0, 0
+
+        for sel in selections:
+            epic_index = sel.get('epic_index')
+            task_indices = sel.get('task_indices', [])
+            if epic_index is None or epic_index >= len(all_epics):
+                continue
+
+            epic_data = all_epics[epic_index]
+            epic = Epic.objects.create(
+                project=project,
+                title=epic_data.get('title', f'Epic {epic_index + 1}'),
+                description=epic_data.get('description', ''),
+            )
+            created_epics += 1
+
+            all_tasks = epic_data.get('tasks', [])
+            for ti in task_indices:
+                if ti >= len(all_tasks):
+                    continue
+                task_data = all_tasks[ti]
+                task = Task.objects.create(
+                    project=project,
+                    epic=epic,
+                    title=task_data.get('title', ''),
+                    description=task_data.get('description', ''),
+                    priority=task_data.get('priority', 'medium'),
+                    task_type=task_data.get('task_type', 'feature'),
+                    estimated_hours=task_data.get('estimated_hours', 0),
+                )
+                created_tasks += 1
+                for subtask_data in task_data.get('subtasks', []):
+                    SubTask.objects.create(task=task, title=subtask_data.get('title', ''))
+                    created_subtasks += 1
+
+        return Response({
+            'created_epics': created_epics,
+            'created_tasks': created_tasks,
+            'created_subtasks': created_subtasks,
+        }, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['get'], url_path='status')
     def check_status(self, request, pk=None):

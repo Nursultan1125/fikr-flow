@@ -1,0 +1,1 @@
+celery -A config.celery worker --loglevel=info --concurrency=4 -Q celery,default
