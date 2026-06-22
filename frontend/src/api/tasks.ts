@@ -48,4 +48,8 @@ export const tasksApi = {
   // AI split to subtasks — count: how many subtasks to generate (2–20)
   splitToSubtasks: (taskId: string, count: number = 5) =>
     apiClient.post<{ subtasks: SubTask[] }>(`/tasks/${taskId}/split-to-subtasks/`, { count }),
+
+  // AI multi-step technical description (3 LLM calls: business → technical → implementation)
+  generateDescription: (taskId: string) =>
+    apiClient.post<{ status: string; task_id: string }>(`/tasks/${taskId}/generate-description/`),
 }

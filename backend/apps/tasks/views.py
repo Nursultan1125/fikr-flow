@@ -116,6 +116,26 @@ class TaskViewSet(viewsets.ModelViewSet):
         task.save(update_fields=['included_in_estimate'])
         return Response({'id': str(task.id), 'included_in_estimate': task.included_in_estimate})
 
+    @action(detail=True, methods=['post'], url_path='generate-description')
+    def generate_description(self, request, pk=None):
+        """
+        Trigger async generation of a detailed multi-step technical description for the task.
+        The Celery worker runs 3 LLM calls sequentially (business analysis → technical design
+        → implementation plan) and saves the result to task.technical_description.
+        Poll task.description_status: processing → completed|failed.
+        """
+        task = self.get_object()
+        if task.description_status == 'processing':
+            return Response(
+                {'detail': 'Описание уже генерируется', 'status': 'processing'},
+                status=status.HTTP_200_OK,
+            )
+        from apps.ai_analysis.tasks import generate_task_description_task
+        generate_task_description_task.delay(str(task.id))
+        task.description_status = 'processing'
+        task.save(update_fields=['description_status'])
+        return Response({'status': 'processing', 'task_id': str(task.id)}, status=status.HTTP_202_ACCEPTED)
+
     @action(detail=True, methods=['post'], url_path='split-to-subtasks')
     def split_to_subtasks(self, request, pk=None):
         """

@@ -1,11 +1,11 @@
 import { useParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
   Plus, X, Clock, Flame, ChevronDown,
   Tag, Users, Calendar, CheckSquare,
-  Trash2,
+  Trash2, Sparkles, FileText, Loader2,
 } from 'lucide-react'
 import { tasksApi } from '../api/tasks'
 import { projectsApi } from '../api/projects'
@@ -13,6 +13,7 @@ import type { Task, TaskPriority, TaskStatus, TaskType, SubTask } from '../types
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd'
 import toast from 'react-hot-toast'
 import { clsx } from 'clsx'
+import ReactMarkdown from 'react-markdown'
 
 const COLUMNS: { id: TaskStatus; label: string; color: string }[] = [
   { id: 'backlog', label: 'Backlog', color: '#64748b' },
@@ -90,12 +91,25 @@ function TaskDetailModal({ taskId, projectId, onClose }: {
   taskId: string; projectId: string; onClose: () => void
 }) {
   const queryClient = useQueryClient()
+  const [showTechSpec, setShowTechSpec] = useState(false)
 
   const { data, isLoading } = useQuery({
     queryKey: ['task', taskId],
     queryFn: () => tasksApi.get(taskId),
+    // Poll every 3s while description is generating
+    refetchInterval: (query) => {
+      const t = (query.state.data as any)?.data as Task | undefined
+      return t?.description_status === 'processing' ? 3000 : false
+    },
   })
   const task: Task | undefined = (data as any)?.data
+
+  // Auto-open spec panel once generation completes
+  useEffect(() => {
+    if (task?.description_status === 'completed' && task.technical_description) {
+      setShowTechSpec(true)
+    }
+  }, [task?.description_status])
 
   const updateMutation = useMutation({
     mutationFn: (payload: Partial<Task>) => tasksApi.update(taskId, payload),
@@ -109,9 +123,18 @@ function TaskDetailModal({ taskId, projectId, onClose }: {
     mutationFn: () => tasksApi.delete(taskId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['board', projectId] })
-      toast.success('Task deleted')
+      toast.success('Задача удалена')
       onClose()
     },
+  })
+
+  const generateDescMutation = useMutation({
+    mutationFn: () => tasksApi.generateDescription(taskId),
+    onSuccess: () => {
+      toast.success('Генерация описания запущена (3 LLM-запроса)…')
+      queryClient.invalidateQueries({ queryKey: ['task', taskId] })
+    },
+    onError: () => toast.error('Не удалось запустить генерацию'),
   })
 
   const subtaskMutation = useMutation({
@@ -137,7 +160,7 @@ function TaskDetailModal({ taskId, projectId, onClose }: {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="glass-card w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
+        className="glass-card w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -148,8 +171,37 @@ function TaskDetailModal({ taskId, projectId, onClose }: {
             <h2 className="text-base font-bold text-slate-100 leading-snug">{task.title}</h2>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
+            {/* AI Description button */}
+            {task.description_status === 'processing' ? (
+              <div className="flex items-center gap-1.5 text-xs text-brand-400 px-3 py-1.5 rounded-lg bg-brand-900/30 border border-brand-700/30">
+                <Loader2 size={12} className="animate-spin" />
+                Генерация…
+              </div>
+            ) : task.description_status === 'completed' ? (
+              <button
+                onClick={() => setShowTechSpec((v) => !v)}
+                className={clsx(
+                  'flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-colors',
+                  showTechSpec
+                    ? 'bg-brand-600/20 text-brand-300 border-brand-600/40'
+                    : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200',
+                )}
+              >
+                <FileText size={12} />
+                {showTechSpec ? 'Скрыть спецификацию' : 'Тех. спецификация'}
+              </button>
+            ) : (
+              <button
+                onClick={() => generateDescMutation.mutate()}
+                disabled={generateDescMutation.isPending}
+                className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-brand-600/20 text-brand-300 border border-brand-600/40 hover:bg-brand-600/30 transition-colors disabled:opacity-50"
+              >
+                <Sparkles size={12} />
+                AI описание
+              </button>
+            )}
             <button
-              onClick={() => { if (confirm('Delete this task?')) deleteMutation.mutate() }}
+              onClick={() => { if (confirm('Удалить задачу?')) deleteMutation.mutate() }}
               className="p-1.5 text-slate-600 hover:text-red-400 transition-colors"
             >
               <Trash2 size={15} />
@@ -202,13 +254,67 @@ function TaskDetailModal({ taskId, projectId, onClose }: {
           {/* Description */}
           {task.description ? (
             <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Description</p>
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Описание</p>
               <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap bg-surface-900/50 rounded-xl p-4">
                 {task.description}
               </p>
             </div>
           ) : (
-            <p className="text-xs text-slate-600 italic">No description provided.</p>
+            <p className="text-xs text-slate-600 italic">Описание не указано.</p>
+          )}
+
+          {/* AI Technical Specification */}
+          {task.description_status === 'processing' && (
+            <div className="rounded-xl border border-brand-700/30 bg-brand-900/10 p-4 flex items-center gap-3">
+              <Loader2 size={16} className="animate-spin text-brand-400 flex-shrink-0" />
+              <div>
+                <p className="text-sm font-medium text-brand-300">Генерация технической спецификации…</p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  3 последовательных запроса к LLM: бизнес-анализ → тех. дизайн → план реализации
+                </p>
+              </div>
+            </div>
+          )}
+
+          {task.description_status === 'failed' && (
+            <div className="rounded-xl border border-red-700/30 bg-red-900/10 p-3 flex items-center justify-between gap-3">
+              <p className="text-xs text-red-400">Генерация не удалась.</p>
+              <button
+                onClick={() => generateDescMutation.mutate()}
+                className="text-xs text-red-300 hover:text-red-200 underline"
+              >
+                Повторить
+              </button>
+            </div>
+          )}
+
+          {showTechSpec && task.technical_description && (
+            <div className="rounded-xl border border-brand-700/20 bg-brand-950/20 overflow-hidden">
+              <div className="flex items-center gap-2 px-4 py-2.5 border-b border-brand-700/20 bg-brand-900/20">
+                <Sparkles size={13} className="text-brand-400" />
+                <span className="text-xs font-semibold text-brand-300 uppercase tracking-wider">
+                  AI Техническая спецификация
+                </span>
+                <button
+                  onClick={() => generateDescMutation.mutate()}
+                  disabled={generateDescMutation.isPending}
+                  className="ml-auto text-xs text-slate-500 hover:text-slate-300 transition-colors disabled:opacity-40"
+                >
+                  ↺ Перегенерировать
+                </button>
+              </div>
+              <div className="p-4 prose prose-invert prose-sm max-w-none
+                prose-headings:text-slate-200 prose-headings:font-semibold
+                prose-h1:text-base prose-h2:text-sm prose-h3:text-xs prose-h3:uppercase prose-h3:tracking-wider prose-h3:text-brand-300
+                prose-p:text-slate-300 prose-p:leading-relaxed
+                prose-li:text-slate-300 prose-strong:text-slate-200
+                prose-blockquote:border-brand-500/40 prose-blockquote:text-slate-400
+                prose-table:text-xs prose-th:text-slate-300 prose-td:text-slate-400
+                prose-code:text-brand-300 prose-code:bg-brand-900/30 prose-code:px-1 prose-code:rounded
+                prose-hr:border-slate-700">
+                <ReactMarkdown>{task.technical_description}</ReactMarkdown>
+              </div>
+            </div>
           )}
 
           {/* Assignee */}

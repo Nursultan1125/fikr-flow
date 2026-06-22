@@ -108,6 +108,19 @@ class Task(models.Model):
         help_text='If False, task is not counted in project cost/time estimation'
     )
 
+    # AI-generated technical description (multi-step LLM analysis)
+    technical_description = models.TextField(blank=True)
+    description_status = models.CharField(
+        max_length=20,
+        choices=[
+            ('idle', 'Idle'),
+            ('processing', 'Processing'),
+            ('completed', 'Completed'),
+            ('failed', 'Failed'),
+        ],
+        default='idle',
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

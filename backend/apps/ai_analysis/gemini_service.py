@@ -305,14 +305,16 @@ class GeminiService:
 
     def _get_client(self):
         if not self._client:
-            import google.generativeai as genai
-            genai.configure(api_key=self.api_key)
-            self._client = genai.GenerativeModel(settings.GEMINI_MODEL)
+            from google import genai
+            self._client = genai.Client(api_key=self.api_key)
         return self._client
 
     def _generate(self, prompt: str) -> str:
-        model = self._get_client()
-        response = model.generate_content(prompt)
+        client = self._get_client()
+        response = client.models.generate_content(
+            model=settings.GEMINI_MODEL,
+            contents=prompt,
+        )
         return response.text
 
     def analyze_project(self, project, full_context: str = '') -> dict:
@@ -453,15 +455,16 @@ class GeminiService:
             return {'success': False, 'error': str(e), 'response': 'Ошибка при обработке запроса.'}
 
     def transcribe_audio_with_gemini(self, audio_file_path: str) -> dict:
-        import google.generativeai as genai
-        genai.configure(api_key=self.api_key)
-        model = genai.GenerativeModel(settings.GEMINI_MODEL)
+        client = self._get_client()
         try:
-            audio_file = genai.upload_file(path=audio_file_path)
-            response = model.generate_content([
-                audio_file,
-                "Transcribe this audio recording accurately. Include speaker identification if multiple speakers are present. Format as: [Speaker X]: <text>"
-            ])
+            audio_file = client.files.upload(file=audio_file_path)
+            response = client.models.generate_content(
+                model=settings.GEMINI_MODEL,
+                contents=[
+                    audio_file,
+                    "Transcribe this audio recording accurately. Include speaker identification if multiple speakers are present. Format as: [Speaker X]: <text>",
+                ],
+            )
             return {'success': True, 'transcript': response.text}
         except Exception as e:
             logger.error(f"Audio transcription error: {e}")

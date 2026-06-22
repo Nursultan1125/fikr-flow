@@ -638,6 +638,12 @@ def _append_task_lines(lines: list, task, indent: str = '') -> None:
         )
     if task.description:
         lines.append(f"{indent}  Описание: {task.description}")
+    tech_desc = getattr(task, 'technical_description', '')
+    desc_status = getattr(task, 'description_status', 'idle')
+    if tech_desc:
+        lines.append(f"{indent}  📋 ТЕХНИЧЕСКАЯ СПЕЦИФИКАЦИЯ:\n{tech_desc}")
+    elif desc_status in ('idle', 'failed'):
+        pass  # no spec generated yet — skip silently
     try:
         subtasks = list(task.subtasks.all())
         if subtasks:
@@ -709,8 +715,13 @@ def chat_with_project(
         "Ты — AI-ассистент по управлению проектами с полным доступом к проекту.\n"
         "Тебе доступны ВСЕ данные: описание, ТЗ, документы (полный текст), "
         "транскрипции встреч, все задачи и подзадачи с описаниями, "
+        "технические спецификации задач (бизнес-аналитика, архитектура, план реализации, "
+        "KPI, риски, Action Plan — если были сгенерированы), "
         "AI-анализ (сложность, оценки часов, стоимость, риски, рекомендации), "
         "договоры, команда.\n"
+        "При ответе ОБЯЗАТЕЛЬНО используй техническую спецификацию задач (раздел "
+        "'ТЕХНИЧЕСКАЯ СПЕЦИФИКАЦИЯ'), если она есть — там детальная бизнес-аналитика, "
+        "архитектурные решения, KPI, риски и пошаговый план реализации.\n"
         "Отвечай конкретно, ссылайся на реальные данные из контекста.\n\n"
         f"{'=' * 60}\n"
         f"ПОЛНЫЙ КОНТЕКСТ ПРОЕКТА\n"
@@ -938,6 +949,183 @@ def split_task_with_langchain(task_title: str, task_description: str,
     except Exception as e:
         logger.error(f"Split task error: {e}")
         return {'success': False, 'error': str(e)}
+
+
+# ── 7. Multi-step task technical description ──────────────────────────────────
+
+def generate_task_description(task, project, language: str = 'ru') -> dict:
+    """
+    Generate a detailed technical description for a task using 3 sequential LLM calls.
+
+    Each call corresponds to the user's template structure:
+      Step 1 — Sections 1 (Бизнес-аналитика): problem, KPIs, risks, success metrics.
+      Step 2 — Section 2 (Технический дизайн): architecture, data, integrations, tools.
+      Step 3 — Sections 3-6: implementation plan, quality, scaling, Action Plan table.
+
+    Each step feeds its output as context into the next call.
+    The header follows the canonical prompt template with Цель / Ограничения / Аудитория.
+    """
+    from langchain_core.messages import SystemMessage, HumanMessage
+
+    lang_instruction = (
+        'Отвечай ТОЛЬКО на русском языке. Используй профессиональный технический язык.'
+        if language == 'ru'
+        else 'Respond ONLY in English. Use professional technical language.'
+    )
+
+    task_type = getattr(task, 'task_type', 'feature')
+    priority = getattr(task, 'priority', 'medium')
+    estimated_hours = getattr(task, 'estimated_hours', 0)
+    required_stack = ', '.join(getattr(task, 'required_stack', []) or []) or 'не указан'
+    required_role = getattr(task, 'required_role', '') or 'не указана'
+    epic_title = task.epic.title if getattr(task, 'epic', None) else 'без эпика'
+    project_name = project.name
+    project_desc = project.description or ''
+    tech_stack = ', '.join(getattr(project, 'tech_stack', []) or []) or 'не указан'
+    budget = ''
+    if getattr(project, 'budget_min', None) or getattr(project, 'budget_max', None):
+        budget = f"{project.budget_min or 0}–{project.budget_max or 0} {project.currency}"
+
+    # Canonical header matching the user's prompt template
+    task_header = (
+        f"Задача: {task.title}\n"
+        f"Цель: достичь {task.description or task.title}\n"
+        f"Ограничения: бюджет {budget or 'не указан'}, "
+        f"технологии: {required_stack or tech_stack}, "
+        f"оценка {estimated_hours}ч\n"
+        f"Целевая аудитория: пользователи и администраторы системы «{project_name}»\n"
+        f"Краткое описание: {task.description or 'не указано'}"
+    )
+
+    task_meta = (
+        f"Проект: {project_name}\n"
+        f"Описание проекта: {project_desc}\n"
+        f"Стек проекта: {tech_stack}\n"
+        f"Эпик: {epic_title}\n"
+        f"Тип задачи: {task_type} | Приоритет: {priority} | "
+        f"Оценка: {estimated_hours}ч | Роль: {required_role}"
+    )
+
+    system_role = (
+        f"{lang_instruction}\n"
+        "Ты — ведущий системный архитектор и бизнес-аналитик. "
+        "Разработай подробный план реализации задачи с учётом бизнес-ценности, "
+        "технической реализации и рисков."
+    )
+
+    llm = _get_llm(temperature=0.3)
+
+    # ── Step 1: Business Analysis (sections 1) ─────────────────────────────────
+    logger.info(f"[task_desc:{task.id}] Step 1 — Бизнес-аналитика")
+    step1_prompt = (
+        f"{task_header}\n\n{task_meta}\n\n"
+        "Проанализируй задачу. Верни ТОЛЬКО раздел в markdown:\n\n"
+        "## 1. Бизнес-аналитика\n\n"
+        "### Проблема, которую решаем\n"
+        "<подробное описание проблемы и её влияния на бизнес>\n\n"
+        "### KPI и метрики успеха\n"
+        "<конкретные измеримые критерии: числа, процентные показатели, временные рамки>\n\n"
+        "### Риски (финансовые, юридические, безопасность)\n"
+        "<каждый риск с оценкой вероятности (высокая/средняя/низкая) и последствиями>\n\n"
+        "### Методы оценки успеха\n"
+        "<как конкретно проверяем что задача выполнена успешно>"
+    )
+    try:
+        r1 = llm.invoke([SystemMessage(content=system_role), HumanMessage(content=step1_prompt)])
+        business_section = r1.content.strip()
+        logger.info(f"[task_desc:{task.id}] Step 1 done ({len(business_section)} chars)")
+    except Exception as e:
+        logger.error(f"[task_desc:{task.id}] Step 1 failed: {e}")
+        return {'success': False, 'error': str(e)}
+
+    # ── Step 2: Technical Design (section 2) ──────────────────────────────────
+    logger.info(f"[task_desc:{task.id}] Step 2 — Технический дизайн")
+    step2_prompt = (
+        f"{task_header}\n\n{task_meta}\n\n"
+        f"Результат бизнес-анализа:\n{business_section}\n\n"
+        "На основе бизнес-анализа разработай технический дизайн. "
+        "Верни ТОЛЬКО раздел в markdown:\n\n"
+        "## 2. Технический дизайн\n\n"
+        "### Архитектура системы (компоненты, диаграммы)\n"
+        "<компоненты с описанием взаимодействий, ASCII-диаграмма если уместно>\n\n"
+        "### Схема данных\n"
+        "<модели/таблицы, ключевые поля, связи, индексы>\n\n"
+        "### Необходимые интеграции (API, протоколы)\n"
+        "<внешние сервисы, протоколы обмена данными, форматы>\n\n"
+        "### Выбор инструментов (стек, библиотеки, фреймворки)\n"
+        "<конкретные инструменты с обоснованием выбора>\n\n"
+        "### Ограничения и зависимости\n"
+        "<технические ограничения, блокеры, зависимости от других задач>"
+    )
+    try:
+        r2 = llm.invoke([SystemMessage(content=system_role), HumanMessage(content=step2_prompt)])
+        technical_section = r2.content.strip()
+        logger.info(f"[task_desc:{task.id}] Step 2 done ({len(technical_section)} chars)")
+    except Exception as e:
+        logger.error(f"[task_desc:{task.id}] Step 2 failed: {e}")
+        return {'success': False, 'error': str(e)}
+
+    # ── Step 3: Implementation + Quality + Scaling + Action Table (sections 3-6)
+    logger.info(f"[task_desc:{task.id}] Step 3 — Реализация, Качество, Масштабирование, Action Plan")
+    step3_prompt = (
+        f"{task_header}\n\n{task_meta}\n\n"
+        f"Бизнес-анализ (Step 1):\n{business_section}\n\n"
+        f"Технический дизайн (Step 2):\n{technical_section}\n\n"
+        "На основе анализа выше разработай детальный план реализации. "
+        "Верни ТОЛЬКО разделы 3-6 в markdown:\n\n"
+        "## 3. Логика реализации\n\n"
+        "### Пошаговый план разработки (MVP → Полная версия)\n"
+        "<пронумерованные шаги: сначала MVP с минимальным набором функций, затем полная версия>\n\n"
+        "### Обработка пограничных случаев\n"
+        "<конкретные edge cases и механизм их обработки>\n\n"
+        "### Механизмы восстановления после сбоев\n"
+        "<retry-логика, fallback, rollback, circuit breaker — конкретно под стек>\n\n"
+        "## 4. Качество и контроль\n\n"
+        "### Стандарты кода\n"
+        "<naming conventions, структура файлов, паттерны, lint/format правила>\n\n"
+        "### Стратегия тестирования\n"
+        "<unit / integration / e2e — что конкретно тестируем, покрытие, инструменты>\n\n"
+        "### Логирование и мониторинг\n"
+        "<что логируем, уровни логов, метрики для дашборда, алерты>\n\n"
+        "## 5. Масштабирование\n\n"
+        "### Горизонтальное и вертикальное масштабирование\n"
+        "<стратегии под текущий стек, конкретные решения>\n\n"
+        "### Потенциальные узкие места\n"
+        "<bottlenecks с оценкой нагрузки и способами устранения>\n\n"
+        "## 6. Итоговая таблица «Action Plan»\n\n"
+        "| Шаг | Действие | Ответственный | Приоритет | Срок | Ресурсы | Риск |\n"
+        "|-----|----------|--------------|-----------|------|---------|------|\n"
+        "<заполни 6-10 строк — конкретные действия по реализации этой задачи>"
+    )
+    try:
+        r3 = llm.invoke([SystemMessage(content=system_role), HumanMessage(content=step3_prompt)])
+        implementation_section = r3.content.strip()
+        logger.info(f"[task_desc:{task.id}] Step 3 done ({len(implementation_section)} chars)")
+    except Exception as e:
+        logger.error(f"[task_desc:{task.id}] Step 3 failed: {e}")
+        return {'success': False, 'error': str(e)}
+
+    # ── Assemble final document ────────────────────────────────────────────────
+    header_block = (
+        f"# {task.title}\n\n"
+        f"> **Задача:** {task.title}  \n"
+        f"> **Цель:** {task.description or task.title}  \n"
+        f"> **Ограничения:** бюджет {budget or 'не указан'} · стек: {required_stack or tech_stack} · {estimated_hours}ч  \n"
+        f"> **Целевая аудитория:** пользователи и администраторы «{project_name}»  \n"
+        f"> **Тип:** {task_type} · **Приоритет:** {priority} · **Роль:** {required_role}\n\n"
+        f"---"
+    )
+    full_description = (
+        f"{header_block}\n\n"
+        f"{business_section}\n\n"
+        f"{technical_section}\n\n"
+        f"{implementation_section}"
+    )
+    logger.info(
+        f"[task_desc:{task.id}] Description generated: {len(full_description)} chars "
+        f"(3 LLM calls)"
+    )
+    return {'success': True, 'content': full_description}
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────

@@ -291,6 +291,77 @@ def generate_contract_task(self, contract_id: str):
 
 
 @shared_task(bind=True, max_retries=2)
+def generate_task_description_task(self, task_id: str):
+    """
+    Generate a detailed technical description for a task using 3 sequential LLM calls.
+
+    Flow:
+        Step 1 — Business Analysis (KPIs, risks, success metrics)
+        Step 2 — Technical Design (architecture, data schema, integrations, stack)
+        Step 3 — Implementation plan + quality standards + scaling + action table
+
+    Each step feeds its result as context into the next, building a comprehensive
+    technical specification stored in task.technical_description.
+    """
+    from apps.tasks.models import Task
+
+    try:
+        task = Task.objects.select_related('project', 'epic').get(id=task_id)
+        lang = getattr(task.project, 'preferred_language', 'ru') or 'ru'
+
+        task.description_status = 'processing'
+        task.save(update_fields=['description_status'])
+        logger.info(f"[task_desc:{task_id}] Starting description generation (lang={lang})")
+
+        try:
+            from apps.ai_analysis.langchain_service import generate_task_description
+            result = generate_task_description(task, task.project, language=lang)
+        except ImportError:
+            # Fallback: single-shot raw Gemini description
+            from apps.ai_analysis.gemini_service import gemini_service
+            from apps.ai_analysis.context_builder import build_project_context
+            context = build_project_context(task.project)
+            prompt = (
+                f"Project: {task.project.name}\n"
+                f"Task: {task.title}\nType: {task.task_type}\n"
+                f"Priority: {task.priority}\nEstimate: {task.estimated_hours}h\n"
+                f"Description: {task.description or 'none'}\n"
+                f"Project context: {context[:2000]}\n\n"
+                "Write a detailed technical specification for this task covering: "
+                "business value, technical design, implementation steps, quality criteria, "
+                "and risks. Use markdown format."
+            )
+            result = gemini_service.chat_about_project(
+                project=task.project,
+                project_context=context,
+                user_message=prompt,
+                language=lang,
+            )
+            if result.get('success'):
+                result = {'success': True, 'content': result['response']}
+
+        if result['success']:
+            task.technical_description = result['content']
+            task.description_status = 'completed'
+            task.save(update_fields=['technical_description', 'description_status'])
+            logger.info(f"[task_desc:{task_id}] Description completed ({len(result['content'])} chars)")
+        else:
+            task.description_status = 'failed'
+            task.save(update_fields=['description_status'])
+            logger.error(f"[task_desc:{task_id}] Description failed: {result.get('error')}")
+
+    except Exception as exc:
+        logger.error(f"[task_desc:{task_id}] Task failed: {exc}")
+        try:
+            task = Task.objects.get(id=task_id)
+            task.description_status = 'failed'
+            task.save(update_fields=['description_status'])
+        except Exception:
+            pass
+        raise self.retry(exc=exc)
+
+
+@shared_task(bind=True, max_retries=2)
 def generate_tz_task(self, project_id: str):
     """
     Generate professional Technical Specification (GOST 34.602-89 structure).

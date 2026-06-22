@@ -95,6 +95,8 @@ export interface Task {
   order: number
   tags: string[]
   included_in_estimate: boolean
+  description_status: 'idle' | 'processing' | 'completed' | 'failed'
+  technical_description?: string
   subtasks_count: number
   completed_subtasks_count: number
   subtasks?: SubTask[]
